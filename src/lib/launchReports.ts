@@ -36,6 +36,9 @@ export const DP100K = {
 };
 
 export const IPL = {
+  /** Cidade da edição no cadastro de funis (funnels.city). */
+  city: "CE",
+  /** Reserva quando o cadastro de funis está vazio. */
   campaignRe: "IPL-(Fp08|Le08)",
   products: ["[IPL] Imersão Palestrante Lucrativo - Fortaleza (CE)"],
   evento: "2026-10-16",
@@ -232,12 +235,32 @@ export interface IplTrafficRow {
   lead: number;
 }
 
-export function useIplTraffic(ws: string | undefined) {
+/**
+ * Regex das campanhas da edição, vinda do cadastro de funis (Marketing → Funis · Cadastro): todos os códigos
+ * do IPL da cidade (Fp + Le). Sem cadastro, cai na regex fixa de IPL.campaignRe. Um vínculo manual de campanha
+ * (override) não entra aqui, porque a regex age sobre o nome da campanha.
+ */
+export function useIplCampaignRe(ws: string | undefined, city = IPL.city) {
   return useQuery({
-    queryKey: ["launch", "ipl", "traffic", ws],
+    queryKey: ["launch", "ipl", "campaign-re", ws, city],
     enabled: !!ws,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<string> => {
+      const { data, error } = await supabase.from("funnels").select("code").eq("workspace_id", ws!).eq("product", "IPL").eq("city", city);
+      if (error) throw error;
+      const codes = (data ?? []).map((f) => String(f.code).replace(/[^A-Za-z0-9-]/g, "")).filter(Boolean);
+      return codes.length > 0 ? `(${codes.join("|")})` : IPL.campaignRe;
+    },
+  });
+}
+
+export function useIplTraffic(ws: string | undefined) {
+  const re = useIplCampaignRe(ws).data;
+  return useQuery({
+    queryKey: ["launch", "ipl", "traffic", ws, re],
+    enabled: !!ws && !!re,
     queryFn: async (): Promise<IplTrafficRow[]> => {
-      const rows = await rpc<Record<string, Num | string>>("launch_traffic", { p_workspace_id: ws, p_from: IPL.antecipacaoInicio, p_to: todaySP(), p_campaign_re: IPL.campaignRe });
+      const rows = await rpc<Record<string, Num | string>>("launch_traffic", { p_workspace_id: ws, p_from: IPL.antecipacaoInicio, p_to: todaySP(), p_campaign_re: re });
       return rows.map((r) => ({
         d: r.day as string, f: r.front as string, a: r.ad_code as string, s: n(r.spend as Num), i: n(r.impr as Num), r: n(r.reach as Num),
         k: n(r.clicks as Num), l: n(r.lpv as Num), lead: n(r.leads as Num),
@@ -247,10 +270,11 @@ export function useIplTraffic(ws: string | undefined) {
 }
 
 export function useIplAds(ws: string | undefined, from: string, to: string) {
+  const re = useIplCampaignRe(ws).data;
   return useQuery({
-    queryKey: ["launch", "ipl", "ads", ws, from, to],
-    enabled: !!ws,
-    queryFn: () => loadAds(ws!, from, to, IPL.campaignRe, "ipl", IPL.products, null),
+    queryKey: ["launch", "ipl", "ads", ws, from, to, re],
+    enabled: !!ws && !!re,
+    queryFn: () => loadAds(ws!, from, to, re!, "ipl", IPL.products, null),
   });
 }
 

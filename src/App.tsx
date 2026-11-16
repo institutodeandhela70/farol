@@ -62,6 +62,11 @@ import InstagramVisaoGeral from "@/pages/marketing/InstagramVisaoGeral";
 import InstagramConteudo from "@/pages/marketing/InstagramConteudo";
 import InstagramAudiencia from "@/pages/marketing/InstagramAudiencia";
 import LaunchDp100k from "@/pages/marketing/LaunchDp100k";
+import Funis from "@/pages/marketing/Funis";
+import FunisResumo from "@/pages/marketing/FunisResumo";
+import FunisIpl from "@/pages/marketing/FunisIpl";
+import FunisIpm from "@/pages/marketing/FunisIpm";
+import FunisDp100k from "@/pages/marketing/FunisDp100k";
 import LaunchIplFortaleza from "@/pages/marketing/LaunchIplFortaleza";
 
 const allRoutes = [...topLevelLinks, ...navGroups.flatMap((group) => group.children)];
@@ -105,6 +110,11 @@ const customPages: Record<string, ComponentType> = {
   "marketing/instagram": InstagramVisaoGeral,
   "marketing/instagram-conteudo": InstagramConteudo,
   "marketing/instagram-audiencia": InstagramAudiencia,
+  "marketing/funis": FunisResumo,
+  "marketing/funis-ipl": FunisIpl,
+  "marketing/funis-ipm": FunisIpm,
+  "marketing/funis-dp100k": FunisDp100k,
+  "marketing/funis-cadastro": Funis,
   "marketing/painel-dp100k": LaunchDp100k,
   "marketing/painel-ipl-fortaleza": LaunchIplFortaleza,
 };

@@ -9,6 +9,11 @@ export const META_SECTIONS: ShellSection[] = [
   { id: "marketing/instagram", label: "Instagram" },
   { id: "marketing/instagram-conteudo", label: "Conteúdo" },
   { id: "marketing/instagram-audiencia", label: "Audiência" },
+  { id: "marketing/funis", label: "Funis" },
+  { id: "marketing/funis-ipl", label: "IPL por edição" },
+  { id: "marketing/funis-ipm", label: "IPM por turma" },
+  { id: "marketing/funis-dp100k", label: "DP100K" },
+  { id: "marketing/funis-cadastro", label: "Cadastro de funis" },
   { id: "marketing/painel-dp100k", label: "Painel DP100K" },
   { id: "marketing/painel-ipl-fortaleza", label: "Painel IPL Fortaleza" },
 ];
