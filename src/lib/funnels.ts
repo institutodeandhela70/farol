@@ -314,6 +314,18 @@ export interface IplEdition {
   media: Partial<Record<"antecipacao" | "captacao" | "venda_direta", IplStageMedia>>;
   fronts: { front: IplFront; orders: number; chairs: number; revenue: number; first_day: string | null }[];
   daily: { day: string; chairs: number }[];
+  tickets: IplTicketKindRow[];
+}
+
+export type IplTicketKind = "individual" | "duas_cadeiras" | "segunda_cadeira" | "vip";
+
+export interface IplTicketKindRow {
+  kind: IplTicketKind;
+  orders: number;
+  chairs: number;
+  revenue: number;
+  first_day: string | null;
+  offers: { offer: string; orders: number; revenue: number }[];
 }
 
 const toStage = (m: Record<string, unknown>): IplStageMedia => ({
@@ -345,6 +357,14 @@ export function useIplEdition(ws: string | undefined, city: string | null) {
         media,
         fronts: (d.fronts ?? []).map((f: Record<string, unknown>) => ({ front: f.front as IplFront, orders: num(f.orders), chairs: num(f.chairs), revenue: num(f.revenue), first_day: (f.first_day as string | null) ?? null })),
         daily: (d.daily ?? []).map((x: Record<string, unknown>) => ({ day: String(x.day), chairs: num(x.chairs) })),
+        tickets: (d.tickets ?? []).map((t: Record<string, any>) => ({
+          kind: t.kind as IplTicketKind,
+          orders: num(t.orders),
+          chairs: num(t.chairs),
+          revenue: num(t.revenue),
+          first_day: (t.first_day as string | null) ?? null,
+          offers: (t.offers ?? []).map((o: Record<string, unknown>) => ({ offer: String(o.offer ?? ""), orders: num(o.orders), revenue: num(o.revenue) })),
+        })),
       };
     },
   });

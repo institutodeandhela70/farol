@@ -24,6 +24,13 @@ import { cn } from "@/lib/utils";
 // direta, outros canais, evento e mentoria. A mentoria é PREVISÃO pelas premissas; o realizado vem da
 // IULI na Fase 5.
 
+const TICKET_KINDS = [
+  { kind: "individual", label: "Ingresso individual", hint: "1 cadeira, de qualquer lote, remarketing ou Meteórico" },
+  { kind: "duas_cadeiras", label: "Ingresso 2 cadeiras", hint: "oferta de 2 cadeiras numa fatura (conta 2 cadeiras)" },
+  { kind: "segunda_cadeira", label: "Segunda cadeira", hint: "cadeira extra comprada por quem já tem ingresso" },
+  { kind: "vip", label: "VIP (upgrade)", hint: "upgrade para VIP; entra na receita e não soma cadeira" },
+] as const;
+
 const FRONT_LABEL: Record<IplFront, string> = {
   meteorico: "Meteórico",
   anuncios: "Venda direta: anúncios",
@@ -289,6 +296,76 @@ function Edition({ ed, factor, tax, ws, city }: { ed: IplEdition; factor: number
           Frente pela oferta e pelo UTM na Hubla: Meteórico (oferta do Meteórico), anúncios (UTM {ed.fp.code}), disparo (oferta de disparo) e outros (o restante, incluindo vendas sem UTM). Cadeira é a
           soma de quantidade; o upgrade VIP entra na receita e não soma cadeira. Mídia da Meta com {pct(tax, 1)} de imposto; Meteórico = antecipação + captação ({ed.le?.code ?? "sem funil Le"}).
         </p>
+      </Panel>
+
+      <Panel title="Detalhamento das faturas por tipo de ingresso">
+        {ed.tickets.length === 0 ? (
+          <EmptyState>Sem faturas pagas na Hubla para esta cidade.</EmptyState>
+        ) : (
+          <div className="space-y-2">
+            {(() => {
+              const totalOrders = ed.tickets.reduce((s, t) => s + t.orders, 0);
+              const totalRevenue = ed.tickets.reduce((s, t) => s + t.revenue, 0);
+              const totalChairs = ed.tickets.reduce((s, t) => s + t.chairs, 0);
+              return (
+                <div className="overflow-x-auto rounded-lg border border-border">
+                  <table className="w-full min-w-[40rem] text-sm">
+                    <thead className="bg-muted/50 text-left text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Tipo</th>
+                        <th className="px-3 py-2 text-right font-medium">Faturas</th>
+                        <th className="px-3 py-2 text-right font-medium">% das faturas</th>
+                        <th className="px-3 py-2 text-right font-medium">Cadeiras</th>
+                        <th className="px-3 py-2 text-right font-medium">Receita</th>
+                        <th className="px-3 py-2 text-right font-medium">Ticket médio</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {TICKET_KINDS.map(({ kind, label, hint }) => {
+                        const t = ed.tickets.find((x) => x.kind === kind);
+                        if (!t) return null;
+                        return (
+                          <tr key={kind} className="border-t border-border align-top">
+                            <td className="px-3 py-2">
+                              <details>
+                                <summary className="cursor-pointer font-medium">{label}</summary>
+                                <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+                                <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                                  {t.offers.map((o) => (
+                                    <li key={o.offer}>
+                                      {o.offer} — {int(o.orders)} fat. · {formatMoney(o.revenue)}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </details>
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums">{int(t.orders)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{totalOrders > 0 ? pct(t.orders / totalOrders, 1) : "—"}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{kind === "vip" ? "—" : int(t.chairs)}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatMoney(t.revenue)}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{t.orders > 0 ? formatMoney(t.revenue / t.orders) : "—"}</td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="border-t-2 border-border bg-muted/30 font-semibold">
+                        <td className="px-3 py-2">Total</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{int(totalOrders)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{totalOrders > 0 ? pct(1, 1) : "—"}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{int(totalChairs)}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatMoney(totalRevenue)}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{totalOrders > 0 ? formatMoney(totalRevenue / totalOrders) : "—"}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
+            <p className="text-xs text-muted-foreground">
+              Tipo pelo nome da oferta na Hubla (faturas pagas desta cidade). Clique no tipo para ver as ofertas dentro dele. Faturas de 2 cadeiras contam 2 cadeiras aqui; no quadro das frentes
+              acima cada fatura conta pela quantidade de itens.
+            </p>
+          </div>
+        )}
       </Panel>
 
       {chart.length > 1 && (
