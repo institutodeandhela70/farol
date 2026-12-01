@@ -28,7 +28,7 @@ const TICKET_KINDS = [
   { kind: "individual", label: "Ingresso individual", hint: "1 cadeira, de qualquer lote, remarketing ou Meteórico" },
   { kind: "duas_cadeiras", label: "Ingresso 2 cadeiras", hint: "oferta de 2 cadeiras numa fatura (conta 2 cadeiras)" },
   { kind: "segunda_cadeira", label: "Segunda cadeira", hint: "cadeira extra comprada por quem já tem ingresso" },
-  { kind: "vip", label: "VIP (upgrade)", hint: "upgrade para VIP; entra na receita e não soma cadeira" },
+  { kind: "vip", label: "VIP (upgrade)", hint: "upgrade para VIP não soma cadeira; ingresso VIP completo soma 1 cadeira" },
 ] as const;
 
 const FRONT_LABEL: Record<IplFront, string> = {
@@ -341,7 +341,7 @@ function Edition({ ed, factor, tax, ws, city }: { ed: IplEdition; factor: number
                             </td>
                             <td className="px-3 py-2 text-right tabular-nums">{int(t.orders)}</td>
                             <td className="px-3 py-2 text-right tabular-nums">{totalOrders > 0 ? pct(t.orders / totalOrders, 1) : "—"}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{kind === "vip" ? "—" : int(t.chairs)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{int(t.chairs)}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatMoney(t.revenue)}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{t.orders > 0 ? formatMoney(t.revenue / t.orders) : "—"}</td>
                           </tr>
@@ -361,8 +361,8 @@ function Edition({ ed, factor, tax, ws, city }: { ed: IplEdition; factor: number
               );
             })()}
             <p className="text-xs text-muted-foreground">
-              Tipo pelo nome da oferta na Hubla (faturas pagas desta cidade). Clique no tipo para ver as ofertas dentro dele. Faturas de 2 cadeiras contam 2 cadeiras aqui; no quadro das frentes
-              acima cada fatura conta pela quantidade de itens.
+              Tipo pelo nome da oferta na Hubla (faturas pagas desta cidade). Clique no tipo para ver as ofertas dentro dele. Faturas e cadeiras são coisas diferentes: o upgrade VIP é uma fatura
+              que não soma cadeira (o cliente já tinha o ingresso), então o total de faturas é maior que o de cadeiras. O total de cadeiras aqui é o mesmo do quadro das frentes.
             </p>
           </div>
         )}
