@@ -16,6 +16,7 @@ type ProviderId = "asaas" | "hubla" | "hubspot" | "tmb" | "vsix" | "iuli" | "bre
 
 interface IntegrationRow {
   id: string;
+  label?: string | null;
   status: IntegrationStatus;
   last_synced_at: string | null;
   last_error: string | null;
@@ -264,10 +265,13 @@ export default function Integracoes() {
   };
 
   // --- Hubla ---
-  const [hublaIntegration, setHublaIntegration] = useState<IntegrationRow | null>(null);
-  const [hublaToken, setHublaToken] = useState("");
-  const [hublaSaving, setHublaSaving] = useState(false);
-  const [hublaFeedback, setHublaFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  // Hubla tem uma conta por empresa (Memorável, Instituto Deandhela...): cada uma com o seu token, no mesmo endereço de webhook.
+  const [hublaAccounts, setHublaAccounts] = useState<IntegrationRow[]>([]);
+  const [hublaTokens, setHublaTokens] = useState<Record<string, string>>({});
+  const [hublaSavingId, setHublaSavingId] = useState<string | null>(null);
+  const [hublaFeedback, setHublaFeedback] = useState<Record<string, { type: "error" | "success"; text: string }>>({});
+  // Resumo para os cartões: a primeira conta conectada (ou a primeira da lista).
+  const hublaIntegration = hublaAccounts.find((a) => a.status === "connected") ?? hublaAccounts[0] ?? null;
 
   const webhookUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/hubla-webhook`;
 
@@ -275,11 +279,11 @@ export default function Integracoes() {
     if (!workspace) return;
     const { data } = await supabase
       .from("integrations")
-      .select("id, status, last_synced_at, last_error, sync_enabled, config")
+      .select("id, label, status, last_synced_at, last_error, sync_enabled, config")
       .eq("workspace_id", workspace.id)
       .eq("provider", "hubla")
-      .maybeSingle();
-    setHublaIntegration(data as IntegrationRow | null);
+      .order("created_at");
+    setHublaAccounts((data ?? []) as IntegrationRow[]);
   };
 
   useEffect(() => {
@@ -287,36 +291,40 @@ export default function Integracoes() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace?.id]);
 
-  const handleSaveHublaToken = async () => {
+  const handleSaveHublaToken = async (account: IntegrationRow) => {
     if (!workspace) return;
-    if (!hublaToken.trim()) {
-      setHublaFeedback({ type: "error", text: "Cole o token do webhook da Hubla antes de salvar." });
+    const token = (hublaTokens[account.id] ?? "").trim();
+    if (!token) {
+      setHublaFeedback((f) => ({ ...f, [account.id]: { type: "error", text: "Cole o token do webhook da Hubla antes de salvar." } }));
       return;
     }
 
-    setHublaSaving(true);
-    setHublaFeedback(null);
+    setHublaSavingId(account.id);
+    setHublaFeedback((f) => {
+      const { [account.id]: _drop, ...rest } = f;
+      return rest;
+    });
 
-    const trimmedToken = hublaToken.trim();
     const { error } = await saveIntegrationCredential({
       workspaceId: workspace.id,
       provider: "hubla",
-      config: { key_preview: trimmedToken.slice(-4) },
-      secretValue: trimmedToken,
+      integrationId: account.id,
+      config: { key_preview: token.slice(-4) },
+      secretValue: token,
     });
 
-    setHublaSaving(false);
+    setHublaSavingId(null);
 
     if (error) {
-      setHublaFeedback({ type: "error", text: error });
+      setHublaFeedback((f) => ({ ...f, [account.id]: { type: "error", text: error } }));
       return;
     }
 
-    setHublaToken("");
-    setHublaFeedback({
-      type: "success",
-      text: "Token salvo. Assim que a Hubla enviar a primeira venda, o status muda pra Conectado.",
-    });
+    setHublaTokens((t) => ({ ...t, [account.id]: "" }));
+    setHublaFeedback((f) => ({
+      ...f,
+      [account.id]: { type: "success", text: "Token salvo. Assim que a Hubla enviar o primeiro evento desta conta, o status muda pra Conectado." },
+    }));
     await loadHublaIntegration();
   };
 
@@ -811,7 +819,7 @@ export default function Integracoes() {
                   {provider.comingSoon ? "Em breve" : row ? "Configurar" : "Conectar"}
                 </Button>
                 {row && (
-                  <Button size="sm" variant="outline" onClick={() => openLogs(provider.id, provider.id === "iuli" ? undefined : row.id)}>
+                  <Button size="sm" variant="outline" onClick={() => openLogs(provider.id, provider.id === "iuli" || provider.id === "hubla" ? undefined : row.id)}>
                     Ver log
                   </Button>
                 )}
@@ -846,7 +854,7 @@ export default function Integracoes() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant={statusVariant[row.status]}>{statusLabel[row.status]}</Badge>
-                  <Button size="sm" variant="outline" onClick={() => openLogs(provider.id, provider.id === "iuli" ? undefined : row.id)}>
+                  <Button size="sm" variant="outline" onClick={() => openLogs(provider.id, provider.id === "iuli" || provider.id === "hubla" ? undefined : row.id)}>
                     Ver log
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setOpenDialog(provider.id)}>
@@ -945,54 +953,58 @@ export default function Integracoes() {
 
       {/* --- Modal Hubla --- */}
       <Dialog open={openDialog === "hubla"} onOpenChange={(o) => setOpenDialog(o ? "hubla" : null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <div className="flex items-center gap-2">
-              <DialogTitle>Hubla</DialogTitle>
-              {hublaIntegration && (
-                <Badge variant={statusVariant[hublaIntegration.status]}>{statusLabel[hublaIntegration.status]}</Badge>
-              )}
-            </div>
-            <DialogDescription>Vendas via webhook — a Hubla envia pra gente, não o contrário.</DialogDescription>
+            <DialogTitle>Hubla</DialogTitle>
+            <DialogDescription>Vendas via webhook — a Hubla envia pra gente, não o contrário. Uma conta por empresa, todas no mesmo endereço.</DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="hubla-webhook-url">URL do webhook (cole no painel da Hubla)</Label>
+              <Label htmlFor="hubla-webhook-url">URL do webhook (a mesma para todas as contas, cole no painel da Hubla)</Label>
               <Input id="hubla-webhook-url" readOnly value={webhookUrl} onFocus={(e) => e.target.select()} />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="hubla-token">Token do webhook</Label>
-              <Input
-                id="hubla-token"
-                type="password"
-                placeholder={hublaIntegration ? "Cole um novo token pra trocar o atual" : "Cole o token gerado no painel da Hubla"}
-                value={hublaToken}
-                onChange={(e) => setHublaToken(e.target.value)}
-              />
-              {hublaIntegration?.config.key_preview && (
-                <p className="text-xs text-muted-foreground">
-                  Token salvo: •••• {hublaIntegration.config.key_preview}
-                </p>
-              )}
-            </div>
+            {hublaAccounts.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma conta Hubla cadastrada.</p>}
 
-            {hublaFeedback && (
-              <p className={hublaFeedback.type === "error" ? "text-sm text-destructive" : "text-sm text-primary"}>
-                {hublaFeedback.text}
-              </p>
-            )}
+            {hublaAccounts.map((account) => {
+              const fb = hublaFeedback[account.id];
+              const hasToken = !!account.config.key_preview;
+              return (
+                <div key={account.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                  <div className="flex items-center gap-2">
+                    <p className="font-medium">{account.label ?? "Conta Hubla"}</p>
+                    <Badge variant={statusVariant[account.status]}>{statusLabel[account.status]}</Badge>
+                  </div>
 
-            {hublaIntegration?.last_synced_at && (
-              <p className="text-xs text-muted-foreground">
-                Última venda recebida: {new Date(hublaIntegration.last_synced_at).toLocaleString("pt-BR")}
-              </p>
-            )}
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor={`hubla-token-${account.id}`}>Token do webhook</Label>
+                    <Input
+                      id={`hubla-token-${account.id}`}
+                      type="password"
+                      placeholder={hasToken ? "Cole um novo token pra trocar o atual" : "Cole o token gerado no painel da Hubla"}
+                      value={hublaTokens[account.id] ?? ""}
+                      onChange={(e) => setHublaTokens((t) => ({ ...t, [account.id]: e.target.value }))}
+                    />
+                    {hasToken ? (
+                      <p className="text-xs text-muted-foreground">Token salvo: •••• {account.config.key_preview}</p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Ainda sem token: esta conta não recebe vendas até você salvar o token dela.</p>
+                    )}
+                  </div>
 
-            <Button onClick={handleSaveHublaToken} disabled={hublaSaving}>
-              {hublaIntegration ? "Salvar token" : "Conectar"}
-            </Button>
+                  {fb && <p className={fb.type === "error" ? "text-sm text-destructive" : "text-sm text-primary"}>{fb.text}</p>}
+
+                  {account.last_synced_at && (
+                    <p className="text-xs text-muted-foreground">Último evento recebido: {new Date(account.last_synced_at).toLocaleString("pt-BR")}</p>
+                  )}
+
+                  <Button onClick={() => handleSaveHublaToken(account)} disabled={hublaSavingId === account.id}>
+                    {hasToken ? "Salvar token" : "Cadastrar token"}
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         </DialogContent>
       </Dialog>

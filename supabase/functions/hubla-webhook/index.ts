@@ -45,7 +45,7 @@ function fullName(user: Record<string, unknown> | undefined | null): string | nu
 
 type Admin = ReturnType<typeof createClient>;
 
-async function handleInvoice(admin: Admin, workspaceId: string, body: any) {
+async function handleInvoice(admin: Admin, workspaceId: string, integrationId: string, body: any) {
   const invoice = body?.event?.invoice;
   if (!invoice?.id) return { skipped: true };
 
@@ -53,6 +53,7 @@ async function handleInvoice(admin: Admin, workspaceId: string, body: any) {
   const product = body?.event?.product ?? {};
 
   const row = {
+    integration_id: integrationId,
     workspace_id: workspaceId,
     invoice_id: invoice.id,
     invoice_type: TYPE_MAP[invoice.type] ?? invoice.type ?? null,
@@ -100,7 +101,7 @@ async function handleInvoice(admin: Admin, workspaceId: string, body: any) {
   return await admin.from("hubla_sales").upsert(row, { onConflict: "workspace_id,invoice_id" });
 }
 
-async function handleSubscription(admin: Admin, workspaceId: string, type: string, body: any) {
+async function handleSubscription(admin: Admin, workspaceId: string, integrationId: string, type: string, body: any) {
   const sub = body?.event?.subscription;
   if (!sub?.id) return { skipped: true };
 
@@ -109,6 +110,7 @@ async function handleSubscription(admin: Admin, workspaceId: string, type: strin
   const utm = sub.firstPaymentSession?.utm ?? {};
 
   const row: Record<string, unknown> = {
+    integration_id: integrationId,
     workspace_id: workspaceId,
     subscription_id: sub.id,
     status: sub.status ?? null,
@@ -146,7 +148,7 @@ async function handleSubscription(admin: Admin, workspaceId: string, type: strin
   return await admin.from("hubla_subscriptions").upsert(row, { onConflict: "workspace_id,subscription_id" });
 }
 
-async function handleMembership(admin: Admin, workspaceId: string, type: string, body: any) {
+async function handleMembership(admin: Admin, workspaceId: string, integrationId: string, type: string, body: any) {
   const sub = body?.event?.subscription;
   if (!sub?.id) return { skipped: true };
 
@@ -154,6 +156,7 @@ async function handleMembership(admin: Admin, workspaceId: string, type: string,
   const product = body?.event?.product ?? {};
 
   const row: Record<string, unknown> = {
+    integration_id: integrationId,
     workspace_id: workspaceId,
     subscription_id: sub.id,
     product_id: product.id ?? null,
@@ -176,7 +179,7 @@ async function handleMembership(admin: Admin, workspaceId: string, type: string,
   return await admin.from("hubla_memberships").upsert(row, { onConflict: "workspace_id,subscription_id" });
 }
 
-async function handleAbandonedCheckout(admin: Admin, workspaceId: string, body: any) {
+async function handleAbandonedCheckout(admin: Admin, workspaceId: string, integrationId: string, body: any) {
   const lead = body?.event?.lead;
   if (!lead?.id) return { skipped: true };
 
@@ -186,6 +189,7 @@ async function handleAbandonedCheckout(admin: Admin, workspaceId: string, body: 
   const cookies = lead.session?.cookies ?? {};
 
   const row = {
+    integration_id: integrationId,
     workspace_id: workspaceId,
     lead_id: lead.id,
     full_name: lead.fullName ?? null,
@@ -211,7 +215,7 @@ async function handleAbandonedCheckout(admin: Admin, workspaceId: string, body: 
   return await admin.from("hubla_abandoned_checkouts").upsert(row, { onConflict: "workspace_id,lead_id" });
 }
 
-async function handleSmartInstallment(admin: Admin, workspaceId: string, body: any) {
+async function handleSmartInstallment(admin: Admin, workspaceId: string, integrationId: string, body: any) {
   const si = body?.event?.smartInstallment;
   if (!si?.id) return { skipped: true };
 
@@ -219,6 +223,7 @@ async function handleSmartInstallment(admin: Admin, workspaceId: string, body: a
   const product = body?.event?.product ?? {};
 
   const row = {
+    integration_id: integrationId,
     workspace_id: workspaceId,
     smart_installment_id: si.id,
     subscription_id: si.subscriptionId ?? null,
@@ -246,7 +251,7 @@ async function handleSmartInstallment(admin: Admin, workspaceId: string, body: a
   return await admin.from("hubla_installments").upsert(row, { onConflict: "workspace_id,smart_installment_id" });
 }
 
-async function handleRefundRequest(admin: Admin, workspaceId: string, body: any) {
+async function handleRefundRequest(admin: Admin, workspaceId: string, integrationId: string, body: any) {
   const refund = body?.event?.refund;
   if (!refund?.id) return { skipped: true };
 
@@ -255,6 +260,7 @@ async function handleRefundRequest(admin: Admin, workspaceId: string, body: any)
   const product = body?.event?.product ?? {};
 
   const row = {
+    integration_id: integrationId,
     workspace_id: workspaceId,
     refund_id: refund.id,
     status: refund.status ?? null,
@@ -319,7 +325,13 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (secretError || !secretRow) {
-      await log({ eventType: "(token inválido)", status: "error", statusCode: 401, errorMessage: "invalid token" });
+      // Sem gravar o token: so tipo do evento, produtor e produto, para dar pra ver de qual conta a chamada veio.
+      let hint: Record<string, unknown> = {};
+      try {
+        const b = await req.clone().json();
+        hint = { event_type: b?.type, seller_id: b?.event?.invoice?.sellerId ?? null, product: b?.event?.product?.name ?? null };
+      } catch (_) { /* corpo ilegivel */ }
+      await log({ eventType: "(token inválido)", status: "error", statusCode: 401, errorMessage: "invalid token", request: hint });
       return json({ error: "invalid token" }, 401);
     }
 
@@ -332,17 +344,17 @@ Deno.serve(async (req) => {
     let result: { error?: { message: string } | null; skipped?: boolean } | null = null;
 
     if (type.startsWith("invoice.")) {
-      result = await handleInvoice(admin, workspaceId, body);
+      result = await handleInvoice(admin, workspaceId, integrationId!, body);
     } else if (type.startsWith("subscription.")) {
-      result = await handleSubscription(admin, workspaceId, type, body);
+      result = await handleSubscription(admin, workspaceId, integrationId!, type, body);
     } else if (type === "customer.member_added" || type === "customer.member_removed") {
-      result = await handleMembership(admin, workspaceId, type, body);
+      result = await handleMembership(admin, workspaceId, integrationId!, type, body);
     } else if (type === "lead.abandoned_checkout") {
-      result = await handleAbandonedCheckout(admin, workspaceId, body);
+      result = await handleAbandonedCheckout(admin, workspaceId, integrationId!, body);
     } else if (type.startsWith("smart_installment.")) {
-      result = await handleSmartInstallment(admin, workspaceId, body);
+      result = await handleSmartInstallment(admin, workspaceId, integrationId!, body);
     } else if (type.startsWith("refund_request.")) {
-      result = await handleRefundRequest(admin, workspaceId, body);
+      result = await handleRefundRequest(admin, workspaceId, integrationId!, body);
     } else {
       // Tipo desconhecido — responde 200 sem gravar nada pra Hubla não ficar reenviando.
       await log({ eventType: type, status: "success", statusCode: 200, request: body, response: { ok: true, ignored: true } });
