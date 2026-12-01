@@ -62,21 +62,14 @@ export async function saveIntegrationCredential({
     if (error) return { integrationId: null, error: error.message };
   }
 
-  const secretRow: Record<string, string> = { api_key: secretValue };
-  if (webhookSecretValue !== undefined) secretRow.webhook_secret = webhookSecretValue;
-
-  const { error: updateSecretError } = await supabase
-    .from("integration_secrets")
-    .update(secretRow)
-    .eq("integration_id", integrationId);
-  if (updateSecretError) return { integrationId: null, error: updateSecretError.message };
-
-  const { error: insertSecretError } = await supabase
-    .from("integration_secrets")
-    .insert({ integration_id: integrationId, ...secretRow });
-  if (insertSecretError && insertSecretError.code !== "23505") {
-    return { integrationId: null, error: insertSecretError.message };
-  }
+  // O segredo e gravado por RPC no servidor: integration_secrets nao tem politica de SELECT, entao um update/insert
+  // direto do cliente nao troca o token de uma integracao ja existente (falhava em silencio).
+  const { error: secretError } = await supabase.rpc("save_integration_secret", {
+    p_integration_id: integrationId,
+    p_api_key: secretValue,
+    p_webhook_secret: webhookSecretValue ?? null,
+  });
+  if (secretError) return { integrationId: null, error: secretError.message };
 
   return { integrationId, error: null };
 }
